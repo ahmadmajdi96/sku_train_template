@@ -1,0 +1,20 @@
+{
+  "classes": [
+    "Jordina-popflix-cheddar-cheese",
+    "Jordina_ChiPitza",
+    "Jordina_Chip_Ups",
+    "Jordina_PopFlix_Popcorn",
+    "Jordina_balls",
+    "jordina-popcorn-caramel",
+    "jordina-rancho"
+  ],
+  "class_to_idx": {
+    "Jordina-popflix-cheddar-cheese": 0,
+    "Jordina_ChiPitza": 1,
+    "Jordina_Chip_Ups": 2,
+    "Jordina_PopFlix_Popcorn": 3,
+    "Jordina_balls": 4,
+    "jordina-popcorn-caramel": 5,
+    "jordina-rancho": 6
+  }
+}

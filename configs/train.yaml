@@ -1,0 +1,50 @@
+seed: 42
+
+data:
+  root: ./dataset
+  mode: auto_split   # "auto_split" expects root/all/..., "pre_split" expects root/train and root/val
+  train_dir: train
+  val_dir: val
+  all_dir: all
+  image_size: [224, 224]
+  num_workers: 8
+  batch_size: 128
+  val_batch_size: 256
+  split:
+    val_ratio: 0.25
+    test_ratio: 0.25
+  augment:
+    brightness_contrast: 0.3
+    hue_saturation: 0.15
+    blur_prob: 0.15
+    perspective_prob: 0.2
+    jpeg_prob: 0.2
+
+model:
+  backbone: mobilenetv3_large_100
+  pretrained: true
+  dropout: 0.2
+  num_classes: auto
+
+train:
+  epochs: 30
+  lr: 0.001
+  weight_decay: 0.01
+  optimizer: adamw
+  scheduler: cosine
+  warmup_epochs: 2
+  label_smoothing: 0.05
+  use_weighted_sampler: true
+  precision: "16-mixed"        # will auto-fallback to 32 on CPU
+  accumulate_grad_batches: 1
+  gradient_clip_val: 1.0
+  early_stop_patience: 6
+  monitor_metric: val/top1
+  stop_metric: val/top1
+  stop_threshold: 0.98   # set to null to disable, e.g. null
+
+logging:
+  out_dir: ./runs
+  use_wandb: false
+  wandb_project: sku-classifier
+  log_every_n_steps: 20
