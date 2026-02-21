@@ -4,6 +4,8 @@ import torch
 import torch.nn as nn
 import pytorch_lightning as pl
 import timm
+from torchmetrics.classification import MulticlassF1Score
+from pytorch_lightning.utilities.rank_zero import rank_zero_warn
 
 from .metrics import topk_accuracy
 
@@ -21,6 +23,8 @@ class LitClassifier(pl.LightningModule):
         warmup_epochs: int,
         label_smoothing: float,
         dropout: float,
+        unknown_class_idx: int | None = None,
+        open_set_loss_weight: float = 0.0,
     ):
         super().__init__()
         self.save_hyperparameters()
@@ -32,6 +36,12 @@ class LitClassifier(pl.LightningModule):
             drop_rate=dropout,
         )
         self.criterion = nn.CrossEntropyLoss(label_smoothing=label_smoothing)
+        self.open_set_bce = nn.BCEWithLogitsLoss()
+        self.val_f1_macro = None
+        if num_classes > 1:
+            self.val_f1_macro = MulticlassF1Score(num_classes=num_classes, average="macro")
+        else:
+            rank_zero_warn("Single-class dataset detected; skipping val/f1_macro and using val/top1.")
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
@@ -40,6 +50,23 @@ class LitClassifier(pl.LightningModule):
         x, y = batch
         logits = self(x)
         loss = self.criterion(logits, y)
+
+        unknown_idx = self.hparams.unknown_class_idx
+        open_set_weight = float(self.hparams.open_set_loss_weight)
+        if (
+            open_set_weight > 0.0
+            and unknown_idx is not None
+            and logits.size(1) > 1
+            and 0 <= int(unknown_idx) < logits.size(1)
+        ):
+            known_scores = logits[:, [i for i in range(logits.size(1)) if i != int(unknown_idx)]].max(dim=1).values
+            unknown_scores = logits[:, int(unknown_idx)]
+            known_vs_unknown_logit = known_scores - unknown_scores
+            known_target = (y != int(unknown_idx)).float()
+            open_set_loss = self.open_set_bce(known_vs_unknown_logit, known_target)
+            self.log("train/open_set_loss", open_set_loss, prog_bar=False)
+            loss = loss + (open_set_weight * open_set_loss)
+
         ks = (1, 5) if logits.size(1) >= 5 else (1,)
         acc = topk_accuracy(logits, y, ks=ks)
         self.log("train/loss", loss, prog_bar=True)
@@ -52,10 +79,29 @@ class LitClassifier(pl.LightningModule):
         x, y = batch
         logits = self(x)
         loss = self.criterion(logits, y)
+
+        unknown_idx = self.hparams.unknown_class_idx
+        open_set_weight = float(self.hparams.open_set_loss_weight)
+        if (
+            open_set_weight > 0.0
+            and unknown_idx is not None
+            and logits.size(1) > 1
+            and 0 <= int(unknown_idx) < logits.size(1)
+        ):
+            known_scores = logits[:, [i for i in range(logits.size(1)) if i != int(unknown_idx)]].max(dim=1).values
+            unknown_scores = logits[:, int(unknown_idx)]
+            known_vs_unknown_logit = known_scores - unknown_scores
+            known_target = (y != int(unknown_idx)).float()
+            open_set_loss = self.open_set_bce(known_vs_unknown_logit, known_target)
+            self.log("val/open_set_loss", open_set_loss, prog_bar=False)
+
         ks = (1, 5) if logits.size(1) >= 5 else (1,)
         acc = topk_accuracy(logits, y, ks=ks)
         self.log("val/loss", loss, prog_bar=True)
         self.log("val/top1", acc["top1"], prog_bar=True)
+        if self.val_f1_macro is not None:
+            self.val_f1_macro(logits, y)
+            self.log("val/f1_macro", self.val_f1_macro, on_step=False, on_epoch=True, prog_bar=True)
         if "top5" in acc:
             self.log("val/top5", acc["top5"], prog_bar=False)
 

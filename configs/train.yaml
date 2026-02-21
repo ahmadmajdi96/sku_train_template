@@ -2,49 +2,66 @@ seed: 42
 
 data:
   root: ./dataset
-  mode: auto_split   # "auto_split" expects root/all/..., "pre_split" expects root/train and root/val
+  mode: pre_split   # "pre_split" expects root/train, root/val, root/test (recommended for realistic eval)
   train_dir: train
   val_dir: val
+  test_dir: test
   all_dir: all
   image_size: [224, 224]
   num_workers: 8
-  batch_size: 128
-  val_batch_size: 256
+  batch_size: 54
+  val_batch_size: 128
   split:
-    val_ratio: 0.25
-    test_ratio: 0.25
+    val_ratio: 0.25         # used only when mode=auto_split
+    test_ratio: 0.25        # used only when mode=auto_split
   augment:
-    brightness_contrast: 0.3
-    hue_saturation: 0.15
-    blur_prob: 0.15
-    perspective_prob: 0.2
-    jpeg_prob: 0.2
+    enabled: true                # keep enabled for better real-world robustness
+    hflip_prob: 0.12
+    brightness_contrast_prob: 0.3
+    brightness_contrast: 0.07
+    hue_saturation_prob: 0.2
+    hue_saturation: 0.07
+    blur_prob: 0.06
+    perspective_prob: 0.05
+    jpeg_prob: 0.05
+  balance:
+    unknown_class_name: UNKNOWN
+    max_unknown_train_samples: null   # null keeps all training images (no class capping)
 
 model:
-  backbone: mobilenetv3_large_100
+  backbone: eva02_small_patch14_224.mim_in22k
   pretrained: true
-  dropout: 0.2
+  dropout: 0.3
   num_classes: auto
 
 train:
-  epochs: 30
-  lr: 0.001
-  weight_decay: 0.01
+  start_from: pretrained     # "pretrained" or "latest"
+  epochs: 200
+  lr: 0.0005
+  weight_decay: 0.02
   optimizer: adamw
   scheduler: cosine
-  warmup_epochs: 2
-  label_smoothing: 0.05
-  use_weighted_sampler: true
+  warmup_epochs: 5
+  label_smoothing: 0.01
+  use_weighted_sampler: false         # with false, each epoch iterates all train samples once (shuffle w/o replacement)
+  unknown_class_name: UNKNOWN
+  open_set_loss_weight: 0.05
+  matmul_precision: high
   precision: "16-mixed"        # will auto-fallback to 32 on CPU
   accumulate_grad_batches: 1
   gradient_clip_val: 1.0
-  early_stop_patience: 6
-  monitor_metric: val/top1
-  stop_metric: val/top1
-  stop_threshold: 0.98   # set to null to disable, e.g. null
+  early_stop_patience: 50
+  early_stop_min_epochs: 50
+  monitor_metric: val/f1_macro
+  stop_metric: val/f1_macro
+  stop_threshold: 0.985
+  stop_min_epochs: 50
 
 logging:
   out_dir: ./runs
   use_wandb: false
   wandb_project: sku-classifier
-  log_every_n_steps: 20
+  log_every_n_steps: 10
+
+inference:
+  reject_threshold: null      # e.g. 0.7 -> predict "unknown" when max softmax confidence < threshold
